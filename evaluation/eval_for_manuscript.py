@@ -387,11 +387,36 @@ def compare_models(df: pd.DataFrame):
     return zs, cross
 
 
+# PLOS figure requirements (https://journals.plos.org/digitalhealth/s/figures): drawn at final size(ma x 7.5 x 8.75 in), Arial 8-12 pt, no title in the figure, TIFF with LZW, RGB without alpha, 300-600 dpi
+PLOS_MAX_WIDTH_IN, PLOS_MAX_HEIGHT_IN = 7.5, 8.75
+PLOS_RC = {
+    "font.family": "sans-serif", "font.sans-serif": ["Arial"], "font.size": 8,
+    "axes.labelsize": 9, "axes.titlesize": 9, "xtick.labelsize": 8, "ytick.labelsize": 8,
+    "legend.fontsize": 8, "legend.title_fontsize": 8,
+}
+
+
+def save_plos_tiff(fig, save_path: str, dpi: int = 600):
+    """Saves fig as PLOS TIFF: LZW, RGB (no alpha), tight bbox with a 2 pt white border; warns if larger than allowed"""
+    import io
+    from PIL import Image
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=dpi, bbox_inches="tight", pad_inches=2 / 72, facecolor="white")
+    img = Image.open(buf).convert("RGB")
+    w_in, h_in = img.width / dpi, img.height / dpi
+    if w_in > PLOS_MAX_WIDTH_IN + 0.02 or h_in > PLOS_MAX_HEIGHT_IN + 0.02:
+        print(f"WARNING: {save_path} is {w_in:.2f} x {h_in:.2f} in (max {PLOS_MAX_WIDTH_IN} x {PLOS_MAX_HEIGHT_IN})")
+    img.save(save_path, compression="tiff_lzw", dpi=(dpi, dpi))
+    print(f"Saved {save_path}: {img.width} x {img.height} px = {w_in:.2f} x {h_in:.2f} in at {dpi} dpi")
+
+
 def make_custom_boxplot(
     df: pd.DataFrame,
     save_path: str = "evaluation/custom_box_plot.png",
-    show_stats: bool = True
+    show_stats: bool = True,
+    plos: bool = False
 ):
+    """plos: manuscript version (PLOS requirements): final size, Arial 8-9 pt, no title, saved as TIFF (save_path *.tif)"""
     if df.empty:
         print(
             "No data found for requested models/tasks. "
@@ -433,8 +458,15 @@ def make_custom_boxplot(
         for o in present_order
     ]
 
-    plt.figure(figsize=(10, 6))
-    sns.set_style("whitegrid")
+    rc = PLOS_RC if plos else {}
+    with plt.rc_context(rc):
+        sns.set_style("whitegrid", rc)
+        _draw_custom_boxplot(df, save_path, show_stats, present_order_display, plos)
+
+
+def _draw_custom_boxplot(df, save_path, show_stats, present_order_display, plos):
+    fig = plt.figure(figsize=(6.5, 3.9) if plos else (10, 6))
+    marker_s, legend_ms = (16, 5) if plos else (50, 8)
 
     ax = sns.boxplot(
         x="model_cond_display",
@@ -479,7 +511,7 @@ def make_custom_boxplot(
             row["value"],
             color=c,
             edgecolor="k",
-            s=50,
+            s=marker_s,
             alpha=0.9
         )
 
@@ -573,9 +605,10 @@ def make_custom_boxplot(
 
     ax.set_ylabel("F1 Score")
     ax.set_xlabel("Model and Condition")
-    ax.set_title(
-        "Comparison: Zero-shot, Few-shot (best), IFT, and BERT"
-    )
+    if not plos:
+        ax.set_title(
+            "Comparison: Zero-shot, Few-shot (best), IFT, and BERT"
+        )
 
     from matplotlib.lines import Line2D
 
@@ -587,7 +620,7 @@ def make_custom_boxplot(
             color="w",
             markerfacecolor="tab:blue",
             markeredgecolor="k",
-            markersize=8,
+            markersize=legend_ms,
             label="Abstract-level parameters"
         ),
         Line2D(
@@ -597,7 +630,7 @@ def make_custom_boxplot(
             color="w",
             markerfacecolor="tab:orange",
             markeredgecolor="k",
-            markersize=8,
+            markersize=legend_ms,
             label="Token-level parameter"
         )
     ]
@@ -614,10 +647,13 @@ def make_custom_boxplot(
 
     plt.tight_layout()
 
-    plt.savefig(
-        save_path,
-        dpi=600
-    )
+    if plos:
+        save_plos_tiff(fig, save_path)
+    else:
+        plt.savefig(
+            save_path,
+            dpi=600
+        )
 
     plt.close()
 
